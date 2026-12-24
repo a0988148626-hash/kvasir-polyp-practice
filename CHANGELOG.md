@@ -45,3 +45,5 @@ replacement for it.
   statistical-validation methodology like the sister projects' papers.
   Same six-months-of-public-history blocker applies before actual
   submission is possible.
+- Added `CONTRIBUTING.md`, matching the structure already used in
+  spine_screw_practice / disc-herniation-practice / hip-joint-practice.
