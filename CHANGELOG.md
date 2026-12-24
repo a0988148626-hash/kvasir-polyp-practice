@@ -37,3 +37,11 @@ replacement for it.
   8.1% of images scored dice=0 (complete miss).
 - Added `tests/` (metrics on synthetic data with known values; segmentation
   on a synthetic frame) and a GitHub Actions CI workflow.
+- Created GitHub release v0.1.0 and enabled Zenodo archival
+  ([10.5281/zenodo.25588734](https://doi.org/10.5281/zenodo.25588734)).
+- Added a JOSS submission draft (`paper/paper.md`, `paper/paper.bib`),
+  scoped honestly to this project's actual contribution: a documented
+  classical-CV baseline and a dataset-provenance audit, not a novel
+  statistical-validation methodology like the sister projects' papers.
+  Same six-months-of-public-history blocker applies before actual
+  submission is possible.
