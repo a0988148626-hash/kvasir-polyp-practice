@@ -6,7 +6,8 @@ GitHub（public）：<https://github.com/a0988148626-hash/kvasir-polyp-practice>
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25588734.svg)](https://doi.org/10.5281/zenodo.25588734)
 （每個 GitHub release 都會由 Zenodo 自動存檔並各自分配一個 DOI；上面這個徽章永遠
-指向最新的 release，見 `CHANGELOG.md`／Releases 頁面的版本歷史。）
+指向最新的 release，見 `CHANGELOG.md`／Releases 頁面的版本歷史。這個 repo 目前
+正朝 JOSS 投稿的「公開開發滿 6 個月」門檻累積紀錄中，見 `paper/paper.md`。）
 
 這是 `spine_screw_practice`（VerSe CT 椎體分割＋螺釘路徑規劃）、`disc-herniation-practice`
 （SPIDER MRI 椎間盤特徵＋突出分類）、`hip_joint_practice`（CTPelvic1K CT 骨盆髖臼幾何估計）
