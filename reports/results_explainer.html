@@ -1,0 +1,422 @@
+<!-- layout: single-column long-form article; charts are full-width cards within it -->
+<meta charset="utf-8">
+<title>大腸息肉分割實驗</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="kvasir-polyp-practice 練習專案的學習型文章與互動圖表：解釋如何用傳統影像處理方法（不碰深度學習）在 Kvasir-SEG 大腸鏡影像資料集上做息肉分割，記錄第一次嘗試（全域色彩門檻）過度判定的失敗過程，以及改用逐張自適應邊界對比門檻後的全部1000張真實資料結果——Dice/IoU/Precision/Recall 分布、跟文獻深度學習方法的落差、依資料切分與息肉面積分組的表現差異。圖表可以 hover 看數值。">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+:root{
+  color-scheme: light;
+  --bg:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink-2:#666666;
+  --line:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,0.10);
+  --series-1:#257de0; --series-1-wash:rgba(37,125,224,.12);
+  --series-2:#f47230;
+  --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d;
+  --good-ink:#006c10;
+  --font-head:'Space Grotesk',sans-serif; --font-body:'Inter',sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --bg:#0b0b0b; --surface:#191919; --ink:#efefef; --ink-2:#9c9c9c;
+    --line:#303030; --axis:#474747; --ring:rgba(255,255,255,0.10);
+    --series-1:#338ced; --series-1-wash:rgba(51,140,237,.16);
+    --series-2:#e76624;
+    --good:#0aac23; --warning:#fbb315; --critical:#eb6263;
+    --good-ink:#53c556;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#0b0b0b; --surface:#191919; --ink:#efefef; --ink-2:#9c9c9c;
+  --line:#303030; --axis:#474747; --ring:rgba(255,255,255,0.10);
+  --series-1:#338ced; --series-1-wash:rgba(51,140,237,.16);
+  --series-2:#e76624;
+  --good:#0aac23; --warning:#fbb315; --critical:#eb6263;
+  --good-ink:#53c556;
+}
+
+*{box-sizing:border-box;}
+body{
+  margin:0; background:var(--bg); color:var(--ink); font-family:var(--font-body);
+  font-size:16px; line-height:1.7; -webkit-font-smoothing:antialiased;
+  padding-left:max(16px, env(safe-area-inset-left,0px));
+  padding-right:max(16px, env(safe-area-inset-right,0px));
+}
+.wrap{max-width:760px; margin:0 auto; padding-block:3rem 5rem;}
+
+h1,h2,h3{font-family:var(--font-head); font-weight:600; line-height:1.3; text-wrap:balance; color:var(--ink);}
+h1{font-size:clamp(1.7rem,5vw,2.4rem); font-weight:700; margin:0 0 .6rem;}
+h2{font-size:1.35rem; margin:3rem 0 1rem;}
+h3{font-size:1.05rem; margin:1.6rem 0 .6rem;}
+p{margin:0 0 1.1rem; max-width:65ch;}
+.lede{color:var(--ink-2); font-size:1.08rem; max-width:60ch;}
+strong{color:var(--ink); font-weight:600;}
+code{font-family:ui-monospace,monospace; font-size:.88em; background:var(--line); padding:.1em .35em; border-radius:4px;}
+.meta{display:flex; flex-wrap:wrap; gap:.5rem 1rem; font-size:.8rem; color:var(--ink-2); margin-bottom:2rem;}
+.pill{display:inline-block; padding:.2rem .6rem; border-radius:999px; border:1px solid var(--line); background:var(--surface);}
+
+.callout{background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--series-1); border-radius:6px; padding:1.1rem 1.3rem; margin:1.4rem 0;}
+.callout.critical{border-left-color:var(--critical);}
+.callout.good{border-left-color:var(--good);}
+.callout p{margin:0; font-size:.95rem;}
+.callout p+p{margin-top:.6rem;}
+.callout h4{margin:0 0 .5rem; font-family:var(--font-head); font-size:.95rem;}
+
+.card{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:1.4rem 1.5rem 1.2rem; margin:1.6rem 0;}
+.card-title{font-family:var(--font-head); font-size:.95rem; font-weight:600; margin:0 0 .2rem;}
+.card-sub{color:var(--ink-2); font-size:.82rem; margin:0 0 1rem;}
+
+.legend{display:flex; flex-wrap:wrap; gap:1.1rem; font-size:.78rem; color:var(--ink-2); margin:.6rem 0 0;}
+.legend .key{display:inline-flex; align-items:center; gap:.4rem;}
+.legend .swatch{width:10px; height:10px; border-radius:2px; flex:none;}
+.legend .line{width:14px; height:0; border-top:1.5px dashed var(--ink-2); flex:none;}
+
+svg.chart{width:100%; height:auto; overflow:visible; font-family:var(--font-body);}
+svg.chart text{fill:var(--ink-2);}
+.bar{cursor:pointer;}
+.bar:hover, .bar.hovered{filter:brightness(1.08);}
+.axis-line{stroke:var(--axis); stroke-width:1;}
+.grid-line{stroke:var(--line); stroke-width:1;}
+.ref-line{stroke:var(--ink-2); stroke-width:1.5; stroke-dasharray:6 4;}
+.band{fill:var(--good); opacity:.10;}
+
+.tooltip{
+  position:absolute; pointer-events:none; background:var(--ink); color:var(--bg);
+  font-size:.78rem; padding:.45rem .65rem; border-radius:6px; white-space:nowrap;
+  transform:translate(-50%,-100%); margin-top:-10px; opacity:0; transition:opacity .08s;
+  z-index:5; line-height:1.5;
+}
+.tooltip.show{opacity:1;}
+.tooltip b{font-weight:700;}
+
+.stat-row{display:flex; gap:1.2rem; flex-wrap:wrap; margin:1rem 0 0;}
+.stat{flex:1; min-width:120px;}
+.stat .v{font-family:var(--font-head); font-size:1.5rem; font-weight:700; line-height:1.1;}
+.stat .v.crit{color:var(--critical);}
+.stat .v.ok{color:var(--good-ink);}
+.stat .l{font-size:.78rem; color:var(--ink-2); margin-top:.2rem;}
+
+.steps{counter-reset:step; padding-left:0; list-style:none;}
+.steps li{position:relative; padding-left:2.2rem; margin-bottom:1rem;}
+.steps li::before{counter-increment:step; content:counter(step); position:absolute; left:0; top:0;
+  width:1.5rem; height:1.5rem; border-radius:50%; background:var(--line); color:var(--ink-2);
+  font-family:var(--font-head); font-size:.78rem; font-weight:600; display:flex; align-items:center; justify-content:center;}
+
+footer{margin-top:3.5rem; padding-top:1.5rem; border-top:1px solid var(--line); font-size:.8rem; color:var(--ink-2);}
+a{color:var(--series-1);}
+</style>
+
+<div class="wrap">
+
+  <h1>大腸息肉分割實驗：換一個器官、換一種方法、同一種誠實</h1>
+  <p class="lede">這次換成完全不同的器官系統與影像模態——大腸鏡彩色影像裡的息肉分割，而且刻意不碰深度學習，
+  用傳統影像處理方法練習「換模態也要重新設計方法」這件事。這篇文章帶你看第一版方法怎麼失敗、
+  第二版怎麼改善，以及全部 1000 張真實資料告訴我們什麼。</p>
+  <div class="meta">
+    <span class="pill">Kvasir-SEG・1000 張影像</span>
+    <span class="pill">傳統 CV，不訓練模型</span>
+    <span class="pill">教學練習，非臨床工具</span>
+  </div>
+
+  <h2>想回答的問題</h2>
+  <p>大腸息肉篩檢的核心工作之一，是在大腸鏡影像裡找出息肉的確切範圍。公開文獻上幾乎所有
+  Kvasir-SEG 的結果都來自深度學習模型。這篇練習想知道的是：<strong>完全不訓練模型、只用傳統色彩
+  與幾何啟發式，能把息肉分割做到什麼程度？失敗在哪裡？</strong></p>
+
+  <h2>第一次嘗試：全域色彩門檻（已放棄）</h2>
+  <p>最初的想法很直覺：息肉通常比周圍黏膜更紅、更飽和，所以把影像轉成 CIELAB 色彩空間，對
+  <code>a</code> 通道（綠↔紅）做全域 Otsu 門檻，偏紅的區域判為息肉。</p>
+  <div class="callout critical">
+    <h4>實測幾乎不成立</h4>
+    <p>抽查前 10 張訓練影像，這個方法判定為息肉的像素比例落在 <strong>60.9%～83.5%</strong>，
+    而真實遮罩的息肉比例只有個位數到三成多——幾乎把整張影像都判成息肉。原因是大腸鏡影像
+    <strong>整個視野本身就是偏紅的黏膜組織</strong>，單一通道的全域門檻幾乎沒有鑑別力。這是在比對
+    「判定面積比例」跟「真實面積比例」時發現的，不是肉眼看出來的。</p>
+  </div>
+
+  <h2>第二版方法：逐張自適應邊界對比門檻</h2>
+  <p>既然全域門檻對這類影像沒有鑑別力，改成讓每張影像自己提供參考色：取每張影像最外圈約 4%
+  邊界的像素，算出它們的平均色（當作這張影像自己的「背景黏膜色」參考值），再對每個像素計算它
+  與這個背景色的 CIELAB 距離，對這張距離圖做 Otsu 門檻，取最大連通元件當作息肉遮罩。</p>
+
+  <h2>全部 1000 張真實資料的結果</h2>
+
+  <div class="card">
+    <p class="card-title">Dice 分數分布——整體偏低，但有清楚的分布形狀</p>
+    <p class="card-sub">1000 張影像；綠色範圍是文獻上深度學習方法常見的 Dice 區間（約 0.78-0.95）；灰色虛線是中位數</p>
+    <svg class="chart" id="chart-dice" viewBox="0 0 680 260"></svg>
+    <div class="legend">
+      <span class="key"><span class="swatch" style="background:var(--series-1)"></span>Dice</span>
+      <span class="key"><span class="swatch" style="background:var(--good);opacity:.3"></span>文獻深度學習範圍</span>
+      <span class="key"><span class="line"></span>中位數</span>
+    </div>
+  </div>
+
+  <div class="callout critical">
+    <h4>這是預期中的落差，不是要證明傳統方法能贏</h4>
+    <p>mean Dice 僅 0.382（median 0.348），遠低於文獻範圍。8.1% 的影像完全沒抓到（Dice=0）。
+    這誠實記錄「不訓練模型、只用色彩幾何特徵」這條路線在這個任務上的真實上限。</p>
+  </div>
+
+  <div class="card">
+    <p class="card-title">四個指標的整體表現——Recall 高，Precision 低</p>
+    <p class="card-sub">全部 1000 張的平均值</p>
+    <svg class="chart" id="chart-metrics" viewBox="0 0 680 220"></svg>
+    <div class="legend">
+      <span class="key"><span class="swatch" style="background:var(--series-1)"></span>平均值</span>
+    </div>
+    <div class="stat-row" id="metrics-stats"></div>
+  </div>
+
+  <p>Recall 平均 0.80（median 0.93）但 Precision 只有 0.30——代表這個方法通常真的有蓋到息肉本身，
+  但也連帶框進大量不是息肉的組織，擅長「找出跟背景不一樣的區域」，不擅長「精準畫出息肉邊界」。</p>
+
+  <div class="card">
+    <p class="card-title">依資料切分檢查一致性</p>
+    <p class="card-sub">train／val／test 三個切分各自的平均 Dice／IoU，確認沒有切分邊界造成的異常落差</p>
+    <svg class="chart" id="chart-split" viewBox="0 0 680 220"></svg>
+    <div class="legend">
+      <span class="key"><span class="swatch" style="background:var(--series-1)"></span>Dice</span>
+      <span class="key"><span class="swatch" style="background:var(--series-2)"></span>IoU</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="card-title">息肉面積大小 vs 表現——面積越大，分割越準</p>
+    <p class="card-sub">依真實息肉面積佔畫面比例分成四等分（Q1 最小～Q4 最大），各組平均 Dice</p>
+    <svg class="chart" id="chart-area" viewBox="0 0 680 220"></svg>
+    <div class="legend">
+      <span class="key"><span class="swatch" style="background:var(--series-1)"></span>平均 Dice</span>
+    </div>
+  </div>
+
+  <p>息肉面積跟 Dice 的相關係數達 0.71——最小的四分之一（Q1）平均 Dice 只有 0.127，最大的
+  四分之一（Q4）則有 0.672。這跟方法本身「找大塊色差區域」的性質一致：小息肉容易被整體性的
+  大範圍判定淹沒。</p>
+
+  <h2>這代表什麼</h2>
+  <p><strong>傳統方法可以找到息肉的大致位置，但畫不出精準邊界，小息肉尤其不可靠。</strong>
+  這不是要跟深度學習方法競爭，而是誠實記錄一條「完全不碰深度學習」的路線在這個任務上的真實
+  天花板——跟 <code>disc-herniation-practice</code> 練習裡規則式門檻 baseline（accuracy 僅 0.26）
+  是同一種誠實記錄精神：先把不训练模型能做到什麼說清楚，再談要不要訓練模型。</p>
+
+  <footer>
+    <p>資料來源：Kvasir-SEG（Jha et al., MMM 2020），透過 Hugging Face 鏡像
+    <code>MedOtter/KvasirSEG</code> 下載（官方網站 datasets.simula.no 的 TLS 憑證鏈設定有誤，
+    已用 openssl s_client 診斷確認，詳見 repo README）。研究／教育用途授權，引用原始論文。
+    文獻深度學習 Dice 範圍（約 0.78-0.95）綜合自多篇 Kvasir-SEG benchmark 論文（U-Net 變體、
+    PraNet、DUCK-Net 等），不同論文的訓練/測試協定不完全一致，僅供量級參考。
+    完整程式碼與誠實記錄見 <code>kvasir-polyp-practice</code> repo 的 README／CHANGELOG。</p>
+  </footer>
+
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var tooltip = document.getElementById('tooltip');
+  function showTip(evt, html){
+    tooltip.innerHTML = '';
+    var parts = Array.isArray(html) ? html : [html];
+    parts.forEach(function(p, i){
+      if (i>0) tooltip.appendChild(document.createElement('br'));
+      tooltip.appendChild(document.createTextNode(p));
+    });
+    tooltip.classList.add('show');
+    moveTip(evt);
+  }
+  function moveTip(evt){
+    tooltip.style.left = evt.pageX + 'px';
+    tooltip.style.top = evt.pageY + 'px';
+  }
+  function hideTip(){ tooltip.classList.remove('show'); }
+
+  function svgEl(tag, attrs){
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+
+  function median(arr){
+    var s = arr.slice().sort(function(a,b){return a-b;});
+    var mid = Math.floor(s.length/2);
+    return s.length%2 ? s[mid] : (s[mid-1]+s[mid])/2;
+  }
+
+  // ---- histogram renderer ----
+  function renderHistogram(svgId, values, opts){
+    var svg = document.getElementById(svgId);
+    var W = 680, H = 260;
+    var margin = {top: 14, right: 16, bottom: 34, left: 40};
+    var plotW = W - margin.left - margin.right;
+    var plotH = H - margin.top - margin.bottom;
+
+    var domain = opts.domain;
+    var nBins = opts.bins || 20;
+    var binWidth = (domain[1]-domain[0]) / nBins;
+    var counts = new Array(nBins).fill(0);
+    values.forEach(function(v){
+      var idx = Math.floor((v - domain[0]) / binWidth);
+      if (idx < 0) idx = 0;
+      if (idx >= nBins) idx = nBins-1;
+      counts[idx]++;
+    });
+    var maxCount = Math.max.apply(null, counts);
+    var niceMax = Math.ceil(maxCount/20)*20;
+
+    function xScale(v){ return margin.left + (v - domain[0])/(domain[1]-domain[0]) * plotW; }
+    function yScale(c){ return margin.top + plotH - (c/niceMax)*plotH; }
+
+    var ticks = 4;
+    for (var t=0; t<=ticks; t++){
+      var val = Math.round(niceMax * t / ticks);
+      var y = yScale(val);
+      svg.appendChild(svgEl('line', {x1:margin.left, x2:margin.left+plotW, y1:y, y2:y, class:'grid-line'}));
+      var lbl = svgEl('text', {x:margin.left-8, y:y+4, 'text-anchor':'end', 'font-size':11});
+      lbl.textContent = val;
+      svg.appendChild(lbl);
+    }
+
+    if (opts.bandRange){
+      var bx1 = xScale(opts.bandRange[0]), bx2 = xScale(opts.bandRange[1]);
+      svg.appendChild(svgEl('rect', {x:bx1, y:margin.top, width:(bx2-bx1), height:plotH, class:'band'}));
+    }
+
+    var gap = 1.5;
+    counts.forEach(function(c, i){
+      if (c === 0) return;
+      var x0 = margin.left + i*plotW/nBins;
+      var barW = plotW/nBins - gap;
+      var y0 = yScale(c);
+      var h = margin.top + plotH - y0;
+      var rect = svgEl('rect', {
+        x:x0, y:y0, width: Math.max(barW,1), height:h, rx:2,
+        fill: 'var(--series-1)', class:'bar'
+      });
+      var binLo = (domain[0] + i*binWidth);
+      var binHi = binLo + binWidth;
+      rect.addEventListener('pointerenter', function(e){
+        showTip(e, [binLo.toFixed(2)+' ~ '+binHi.toFixed(2), '<b>'+c+'</b> 張影像']);
+        rect.classList.add('hovered');
+      });
+      rect.addEventListener('pointermove', moveTip);
+      rect.addEventListener('pointerleave', function(){ hideTip(); rect.classList.remove('hovered'); });
+      svg.appendChild(rect);
+    });
+
+    var med = median(values);
+    var mx = xScale(med);
+    svg.appendChild(svgEl('line', {x1:mx, x2:mx, y1:margin.top, y2:margin.top+plotH, class:'ref-line', stroke:'var(--ink-2)'}));
+
+    svg.appendChild(svgEl('line', {x1:margin.left, x2:margin.left+plotW, y1:margin.top+plotH, y2:margin.top+plotH, class:'axis-line'}));
+    var nXTicks = 5;
+    for (var xt=0; xt<=nXTicks; xt++){
+      var xv = domain[0] + (domain[1]-domain[0])*xt/nXTicks;
+      var xx = xScale(xv);
+      var xlbl = svgEl('text', {x:xx, y:margin.top+plotH+18, 'text-anchor':'middle', 'font-size':11});
+      xlbl.textContent = xv.toFixed(1) + (opts.unit||'');
+      svg.appendChild(xlbl);
+    }
+  }
+
+  // ---- simple vertical bar chart (categories on x axis) ----
+  function renderBarChart(svgId, cats, opts){
+    // cats: [{name, series:[{label,val,color}]}]
+    var svg = document.getElementById(svgId);
+    var W = 680, H = opts.height || 220;
+    var margin = {top: 14, right: 16, bottom: 34, left: 40};
+    var plotW = W - margin.left - margin.right;
+    var plotH = H - margin.top - margin.bottom;
+    var domainMax = opts.domainMax;
+
+    function yScale(v){ return margin.top + plotH - (v/domainMax)*plotH; }
+
+    var ticks = 4;
+    for (var t=0; t<=ticks; t++){
+      var val = domainMax * t / ticks;
+      var y = yScale(val);
+      svg.appendChild(svgEl('line', {x1:margin.left, x2:margin.left+plotW, y1:y, y2:y, class:'grid-line'}));
+      var lbl = svgEl('text', {x:margin.left-8, y:y+4, 'text-anchor':'end', 'font-size':11});
+      lbl.textContent = val.toFixed(opts.decimals||1);
+      svg.appendChild(lbl);
+    }
+    svg.appendChild(svgEl('line', {x1:margin.left, x2:margin.left+plotW, y1:margin.top+plotH, y2:margin.top+plotH, class:'axis-line'}));
+
+    var groupW = plotW / cats.length;
+    cats.forEach(function(cat, ci){
+      var nSeries = cat.series.length;
+      var barGap = 6;
+      var groupPad = 18;
+      var barW = (groupW - groupPad*2 - barGap*(nSeries-1)) / nSeries;
+      var gx0 = margin.left + ci*groupW + groupPad;
+      cat.series.forEach(function(s, si){
+        var x = gx0 + si*(barW+barGap);
+        var y0 = yScale(s.val);
+        var h = margin.top + plotH - y0;
+        var rect = svgEl('rect', {x:x, y:y0, width:barW, height:h, rx:3, fill:s.color, class:'bar'});
+        rect.addEventListener('pointerenter', function(e){
+          showTip(e, [cat.name + (s.label ? ' · '+s.label : ''), '<b>'+s.val.toFixed(3)+'</b>']);
+        });
+        rect.addEventListener('pointermove', moveTip);
+        rect.addEventListener('pointerleave', hideTip);
+        svg.appendChild(rect);
+      });
+      var clbl = svgEl('text', {x:margin.left+ci*groupW+groupW/2, y:margin.top+plotH+18, 'text-anchor':'middle', 'font-size':11});
+      clbl.textContent = cat.name;
+      svg.appendChild(clbl);
+    });
+  }
+
+  var KVASIR_RESULTS_DATA = {"dice_values":[0.6065,0.5452,0.6615,0.0,0.2843,0.0866,0.3749,0.4227,0.3039,0.021,0.6901,0.7132,0.1608,0.0,0.0,0.246,0.1559,0.0,0.7072,0.6945,0.1232,0.3685,0.1419,0.5106,0.1251,0.0498,0.1962,0.2988,0.2972,0.3851,0.6859,0.2314,0.0863,0.9705,0.0204,0.715,0.5542,0.1704,0.3416,0.38,0.4954,0.2455,0.1138,0.1658,0.2643,0.0083,0.1617,0.5693,0.0,0.3953,0.3515,0.3898,0.6578,0.1269,0.4732,0.2603,0.7383,0.1021,0.1549,0.2314,0.3696,0.0008,0.2817,0.289,0.3326,0.0,0.3875,0.0,0.1913,0.1334,0.0,0.4602,0.8334,0.1868,0.0,0.0,0.5781,0.8445,0.0,0.4881,0.8098,0.5824,0.8786,0.0354,0.3441,0.3257,0.6206,0.5697,0.1082,0.9677,0.0,0.0,0.3208,0.6917,0.1656,0.0,0.3505,0.3856,0.519,0.1303,0.7895,0.4197,0.7369,0.245,0.9657,0.0798,0.0863,0.0903,0.0568,0.4575,0.3604,0.5036,0.0718,0.4433,0.0982,0.4081,0.8921,0.546,0.6497,0.6186,0.1282,0.6302,0.1825,0.8222,0.1308,0.2417,0.1724,0.2911,0.4369,0.3279,0.238,0.6898,0.4226,0.4989,0.7831,0.5336,0.4224,0.254,0.2332,0.7834,0.8148,0.3298,0.4071,0.7468,0.2096,0.1002,0.1507,0.0,0.262,0.2552,0.3024,0.8227,0.5844,0.3707,0.6693,0.0545,0.0,0.2113,0.0,0.5721,0.5983,0.9554,0.0,0.6756,0.7295,0.8929,0.7057,0.0,0.1784,0.0803,0.5986,0.2952,0.0964,0.2503,0.4647,0.0982,0.6747,0.0,0.4543,0.6872,0.4598,0.7158,0.8357,0.7216,0.3164,0.087,0.0,0.1393,0.5772,0.4944,0.3787,0.7273,0.3189,0.374,0.4215,0.1779,0.4626,0.3174,0.7326,0.3892,0.7977,0.7539,0.8631,0.1807,0.5514,0.1455,0.6895,0.2683,0.0012,0.5698,0.5122,0.3625,0.2299,0.3019,0.8233,0.6594,0.4114,0.5951,0.301,0.3882,0.7178,0.5299,0.0,0.338,0.5415,0.688,0.2093,0.2289,0.5644,0.8379,0.2529,0.1103,0.8543,0.3204,0.312,0.4122,0.2018,0.6058,0.4125,0.6649,0.3133,0.1047,0.1914,0.1157,0.6803,0.1199,0.062,0.4172,0.4674,0.1908,0.3682,0.3172,0.69,0.3088,0.7614,0.0601,0.3188,0.1898,0.4548,0.2173,0.7384,0.2455,0.5578,0.8873,0.7026,0.2038,0.0377,0.3537,0.1864,0.6576,0.6338,0.5355,0.4557,0.9273,0.0004,0.8404,0.2018,0.0,0.4807,0.0,0.1763,0.3262,0.0922,0.1239,0.8379,0.1306,0.1933,0.3058,0.1146,0.7492,0.1533,0.069,0.2525,0.1897,0.142,0.7781,0.6884,0.1656,0.3587,0.6199,0.0994,0.0,0.4773,0.815,0.4126,0.1006,0.4078,0.1862,0.2356,0.5129,0.0006,0.2304,0.0,0.0416,0.761,0.0001,0.082,0.3173,0.5619,0.1927,0.1053,0.39,0.3583,0.7466,0.6647,0.3635,0.0485,0.0,0.5056,0.8211,0.5815,0.0951,0.2152,0.3526,0.2658,0.4969,0.7249,0.3575,0.0,0.226,0.1258,0.6591,0.2312,0.0,0.4085,0.1903,0.6786,0.8405,0.1813,0.1256,0.3918,0.2063,0.0962,0.0,0.1053,0.7186,0.9657,0.3668,0.0,0.12,0.4319,0.0,0.4596,0.649,0.508,0.2951,0.2773,0.2444,0.0,0.4044,0.8171,0.3916,0.4777,0.3135,0.1897,0.5187,0.066,0.5482,0.3838,0.4152,0.1802,0.7178,0.5945,0.1517,0.2535,0.3847,0.2003,0.4851,0.9543,0.3037,0.8062,0.5643,0.8071,0.7408,0.1,0.0419,0.1273,0.4209,0.6451,0.3938,0.2889,0.6233,0.617,0.3082,0.4265,0.4519,0.2661,0.4494,0.1843,0.4474,0.122,0.503,0.5794,0.5773,0.1472,0.658,0.324,0.6667,0.5358,0.4728,0.5811,0.0,0.2847,0.0944,0.2004,0.8867,0.3123,0.5787,0.2509,0.749,0.4937,0.0,0.5252,0.6092,0.6837,0.3682,0.3009,0.3005,0.7048,0.1412,0.8209,0.6489,0.8338,0.734,0.3674,0.7295,0.6304,0.5503,0.0,0.5847,0.397,0.2955,0.2232,0.4636,0.0,0.1804,0.0796,0.1812,0.0,0.1661,0.132,0.1564,0.3725,0.0962,0.0,0.2571,0.5207,0.6952,0.488,0.8992,0.3576,0.1523,0.3445,0.262,0.3218,0.291,0.7038,0.154,0.0,0.2079,0.3142,0.3202,0.2972,0.7803,0.0,0.3954,0.5113,0.5824,0.1333,0.3024,0.1345,0.395,0.3933,0.1307,0.0302,0.46,0.1038,0.2878,0.0936,0.1647,0.0642,0.0,0.2398,0.2611,0.6119,0.1324,0.2457,0.486,0.0978,0.0641,0.2103,0.4512,0.0,0.8859,0.5986,0.2585,0.3487,0.6948,0.4191,0.7737,0.2842,0.4069,0.0,0.3639,0.7239,0.3799,0.397,0.5129,0.881,0.5747,0.1989,0.0,0.5824,0.2109,0.634,0.1167,0.2244,0.7977,0.133,0.2581,0.5271,0.0,0.7498,0.0,0.3238,0.8337,0.7161,0.1756,0.0912,0.3795,0.1652,0.8817,0.3421,0.4123,0.5865,0.0,0.6869,0.5372,0.9037,0.246,0.4125,0.0007,0.36,0.3211,0.0,0.1424,0.3025,0.6293,0.2592,0.4392,0.5785,0.4082,0.6374,0.4905,0.7966,0.1297,0.4978,0.4246,0.8468,0.2909,0.0,0.4399,0.4173,0.8407,0.8809,0.4325,0.732,0.5121,0.0,0.7787,0.7887,0.8151,0.0,0.728,0.5183,0.756,0.3527,0.7439,0.2858,0.0439,0.1818,0.4057,0.1704,0.4862,0.4064,0.3274,0.6758,0.6486,0.7014,0.4538,0.1026,0.0,0.5057,0.0,0.7088,0.774,0.2976,0.5356,0.9064,0.1213,0.3342,0.256,0.8542,0.7129,0.0,0.7305,0.4247,0.4192,0.0,0.8964,0.5804,0.1388,0.2859,0.0804,0.9006,0.0,0.0717,0.4584,0.4672,0.9189,0.6969,0.2258,0.1247,0.752,0.2717,0.3237,0.7638,0.2068,0.2764,0.3993,0.3573,0.6574,0.7533,0.0,0.2628,0.5138,0.0,0.7814,0.0,0.2135,0.2098,0.5132,0.8148,0.2764,0.3194,0.1842,0.1163,0.1222,0.7413,0.6709,0.245,0.7344,0.6016,0.2539,0.0,0.5696,0.0071,0.1721,0.2169,0.1922,0.6793,0.8753,0.6065,0.5744,0.5752,0.0625,0.348,0.0381,0.2865,0.4805,0.1215,0.2743,0.0,0.2716,0.9431,0.1065,0.1387,0.8597,0.6641,0.6952,0.1038,0.295,0.7512,0.1711,0.2312,0.0784,0.1467,0.5258,0.2856,0.0608,0.647,0.4194,0.6543,0.0,0.8559,0.2204,0.4041,0.9197,0.2983,0.1697,0.4989,0.277,0.3791,0.4246,0.0,0.0703,0.6886,0.1279,0.1408,0.1883,0.6998,0.4832,0.1594,0.0644,0.1669,0.6132,0.3155,0.4894,0.6535,0.4262,0.0,0.6,0.2806,0.0221,0.8688,0.6317,0.2042,0.43,0.3646,0.2237,0.2826,0.0855,0.5388,0.8341,0.5572,0.1626,0.7499,0.5424,0.8535,0.2411,0.336,0.0725,0.6182,0.4057,0.2649,0.8521,0.0,0.4744,0.0764,0.2559,0.2965,0.3831,0.366,0.8368,0.0,0.9638,0.7113,0.6389,0.0,0.4238,0.1064,0.291,0.0671,0.3267,0.2148,0.2809,0.1689,0.7689,0.0401,0.2054,0.3387,0.3895,0.559,0.7827,0.3876,0.2168,0.2267,0.3035,0.7865,0.1346,0.7308,0.9244,0.4059,0.0723,0.3597,0.0378,0.138,0.3178,0.2794,0.5069,0.7157,0.0,0.1478,0.0,0.1258,0.7515,0.2589,0.2981,0.2367,0.8402,0.2479,0.1166,0.4221,0.0767,0.221,0.2016,0.2171,0.0971,0.0733,0.2355,0.5399,0.2304,0.5102,0.3313,0.4189,0.3634,0.5898,0.8797,0.5135,0.5179,0.3567,0.688,0.2533,0.3797,0.6291,0.6884,0.1902,0.4558,0.8571,0.0561,0.1255,0.2182,0.0,0.6947,0.1407,0.2145,0.4923,0.5428,0.4039,0.4443,0.1767,0.5283,0.4411,0.6535,0.0,0.7767,0.7593,0.3529,0.5929,0.3206,0.1261,0.2085,0.1991,0.0,0.3823,0.3587,0.4882,0.8593,0.6701,0.062,0.7767,0.8902,0.2657,0.3496,0.202,0.0,0.3132,0.8753,0.7949,0.6615,0.5603,0.1419,0.8899,0.1498,0.8279,0.1972,0.8259,0.248,0.2491,0.4494,0.0987,0.0,0.6469,0.8692,0.7717,0.1925,0.7996,0.8166,0.0,0.6268,0.4888,0.29,0.1587,0.4867,0.3754,0.5486,0.6466,0.3676,0.3777,0.3836,0.3222,0.1146,0.2051,0.1944,0.842,0.37,0.9144,0.1042,0.5136,0.2994,0.8549,0.0,0.1673,0.6798,0.0,0.2989,0.8239,0.3962,0.7089,0.2627,0.6752,0.2274,0.4097,0.3295,0.6783,0.159,0.8885,0.2183,0.0,0.4466,0.0594,0.2208,0.637,0.9169,0.5308,0.641,0.1483,0.0873,0.2439,0.7764,0.1171,0.8648,0.2305,0.6642,0.1092,0.3186,0.8195,0.1942,0.4327,0.2529,0.4919,0.085,0.0,0.678,0.2028,0.743,0.0,0.4214,0.6841,0.323,0.0917,0.277,0.5269,0.382,0.6679,0.4874,0.0,0.1979,0.0,0.3383,0.6025,0.0,0.0998,0.0444,0.0,0.3677,0.3337,0.756,0.4472,0.1702],"summary":{"dice":0.3815432922919023,"iou":0.27253736624460073,"precision":0.3042263373502538,"recall":0.7996947273590893},"by_split":{"test":{"dice":0.3874,"iou":0.28},"train":{"dice":0.3792,"iou":0.2703},"val":{"dice":0.3941,"iou":0.2831}},"by_area_quartile":{"Q1 (\u6700\u5c0f)":0.1266,"Q2":0.2828,"Q3":0.4452,"Q4 (\u6700\u5927)":0.6716},"n":1000,"zero_dice_frac":0.081};
+
+  Promise.resolve(KVASIR_RESULTS_DATA).then(function(data){
+    renderHistogram('chart-dice', data.dice_values, {domain:[0,1], bins:20, bandRange:[0.78,0.95], unit:''});
+
+    var m = data.summary;
+    renderBarChart('chart-metrics', [
+      {name:'Dice', series:[{val:m.dice, color:'var(--series-1)'}]},
+      {name:'IoU', series:[{val:m.iou, color:'var(--series-1)'}]},
+      {name:'Precision', series:[{val:m.precision, color:'var(--series-1)'}]},
+      {name:'Recall', series:[{val:m.recall, color:'var(--series-1)'}]}
+    ], {domainMax:1, decimals:1});
+
+    var statDiv = document.getElementById('metrics-stats');
+    function stat(value, label){
+      var d = document.createElement('div');
+      d.className = 'stat';
+      var v = document.createElement('div'); v.className = 'v'; v.textContent = value;
+      var l = document.createElement('div'); l.className = 'l'; l.textContent = label;
+      d.appendChild(v); d.appendChild(l);
+      return d;
+    }
+    statDiv.appendChild(stat(m.dice.toFixed(3), 'mean Dice'));
+    statDiv.appendChild(stat(m.iou.toFixed(3), 'mean IoU'));
+    statDiv.appendChild(stat((data.zero_dice_frac*100).toFixed(1)+'%', 'Dice=0（完全沒抓到）'));
+
+    var bs = data.by_split;
+    renderBarChart('chart-split', [
+      {name:'train', series:[{val:bs.train.dice, color:'var(--series-1)'},{val:bs.train.iou, color:'var(--series-2)'}]},
+      {name:'val', series:[{val:bs.val.dice, color:'var(--series-1)'},{val:bs.val.iou, color:'var(--series-2)'}]},
+      {name:'test', series:[{val:bs.test.dice, color:'var(--series-1)'},{val:bs.test.iou, color:'var(--series-2)'}]}
+    ], {domainMax:0.5, decimals:2});
+
+    var aq = data.by_area_quartile;
+    var qNames = ['Q1 (最小)','Q2','Q3','Q4 (最大)'];
+    renderBarChart('chart-area', qNames.map(function(q){
+      return {name:q, series:[{val:aq[q], color:'var(--series-1)'}]};
+    }), {domainMax:0.8, decimals:1});
+
+  }).catch(function(err){
+    document.querySelectorAll('svg.chart').forEach(function(svg){
+      var t = svgEl('text', {x:20, y:30, 'font-size':13});
+      t.textContent = '資料載入失敗：' + err;
+      svg.appendChild(t);
+    });
+  });
+})();
+</script>

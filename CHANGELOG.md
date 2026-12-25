@@ -47,3 +47,12 @@ replacement for it.
   submission is possible.
 - Added `CONTRIBUTING.md`, matching the structure already used in
   spine_screw_practice / disc-herniation-practice / hip-joint-practice.
+- Added `reports/results_explainer.html`, a learning-oriented write-up
+  with interactive charts of the real batch results (Dice distribution
+  against the literature deep-learning range, the four-metric summary,
+  split-consistency check, and the polyp-area-vs-Dice correlation), in
+  the same style as the other three sister projects' explainer articles.
+  Data is embedded directly as a JS variable in the page rather than
+  fetched from a separate JSON file, having just found and fixed exactly
+  that mistake (a missing fetched file silently breaking every chart) in
+  `hip-joint-practice`'s own explainer article.
